@@ -1,7 +1,6 @@
 <?php
 namespace App\Console\Commands;
 use App\Services\MailService;
-use App\Services\UserService;
 use App\Services\PlanService;
 use App\Services\OrderService;
 use Illuminate\Console\Command;
@@ -65,7 +64,7 @@ class CheckRenewal extends Command
                     if (!$plan->renew) {
                         throw new Exception('This subscription cannot be renewed');
                     }
-                    // 周期价格为 null 表示该周期已下架；PHP 中 balance < null 恒为 false 会绕过余额检查，必须先拦掉
+                    // 周期价格为 null 表示该周期已下架；PHP 中 0 < null 为 false 会绕过余额检查，必须先拦掉
                     $periodPrice = $plan[$latestPeriod] ?? null;
                     if ($periodPrice === null || !is_numeric($periodPrice)) {
                         throw new Exception('该续费周期已下架，无法自动续费');
@@ -102,6 +101,8 @@ class CheckRenewal extends Command
                     $user->auto_renewal = 0;
                     if(!$user->save()){
                         info('用户自动续费失败,调整设置失败', [$e->getMessage() , $user]);
+                    } else {
+                        info('用户自动续费失败,已关闭自动续费', [$user]);
                     };
                 }
             }
