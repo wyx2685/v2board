@@ -1,7 +1,5 @@
 <?php
-
 namespace App\Console\Commands;
-
 use App\Services\MailService;
 use App\Services\PlanService;
 use App\Services\OrderService;
@@ -10,9 +8,7 @@ use App\Models\User;
 use App\Models\Order;
 use App\Utils\Helper;
 use Illuminate\Support\Facades\DB;
-
 use Exception;
-
 class CheckRenewal extends Command
 {
     /**
@@ -21,14 +17,12 @@ class CheckRenewal extends Command
      * @var string
      */
     protected $signature = 'check:renewal';
-
     /**
      * The console command description.
      *
      * @var string
      */
     protected $description = '自动续费';
-
     /**
      * Create a new command instance.
      *
@@ -38,7 +32,6 @@ class CheckRenewal extends Command
     {
         parent::__construct();
     }
-
     /**
      * Execute the console command.
      *
@@ -48,7 +41,6 @@ class CheckRenewal extends Command
     {
         ini_set('memory_limit', -1);
         $users = User::all();
-
         //$mailService = new MailService();
         foreach ($users as $user) {
             if ($user->auto_renewal && $user->plan_id !== NULL && $user->expired_at !== NULL && $user->expired_at > time() && $user->expired_at - time() < 86400 * 2) {
@@ -64,7 +56,6 @@ class CheckRenewal extends Command
                         throw new Exception("No valid order");
                     }
                     $latestPeriod = $latestOrder->period;
-
                     $planService = new PlanService($user->plan_id);
                     $plan = $planService->plan;
                     if (!$plan) {
@@ -73,10 +64,14 @@ class CheckRenewal extends Command
                     if (!$plan->renew) {
                         throw new Exception('This subscription cannot be renewed');
                     }
-                    if($user->balance < $plan[$latestPeriod]) {
+                    // 周期价格为 null 表示该周期已下架；PHP 中 0 < null 为 false 会绕过余额检查，必须先拦掉
+                    $periodPrice = $plan[$latestPeriod] ?? null;
+                    if ($periodPrice === null || !is_numeric($periodPrice)) {
+                        throw new Exception('该续费周期已下架，无法自动续费');
+                    }
+                    if ($user->balance < $periodPrice) {
                         throw new Exception('No enough balance');
                     }
-
                     DB::beginTransaction();
                     $order = new Order();
                     $orderService = new OrderService($order);
@@ -84,12 +79,12 @@ class CheckRenewal extends Command
                     $order->plan_id = $plan->id;
                     $order->period = $latestPeriod;
                     $order->trade_no = Helper::generateOrderNo();
-                    $order->balance_amount = $plan[$latestPeriod];
+                    $order->balance_amount = $periodPrice;
                     $order->total_amount = 0;
                     $orderService->setVipDiscount($user);
                     $order->type = 2;
                     
-                    $user->balance = $user->balance - $plan[$latestPeriod];
+                    $user->balance = $user->balance - $periodPrice;
                     $user->expired_at = $this->getTime($latestPeriod, $user->expired_at);
                     if (!$user->save()) {
                         DB::rollback();
@@ -106,12 +101,13 @@ class CheckRenewal extends Command
                     $user->auto_renewal = 0;
                     if(!$user->save()){
                         info('用户自动续费失败,调整设置失败', [$e->getMessage() , $user]);
+                    } else {
+                        info('用户自动续费失败,已关闭自动续费', [$user]);
                     };
                 }
             }
         }
     }
-
     private function getTime($str, $timestamp)
     {
         if ($timestamp < time()) {
