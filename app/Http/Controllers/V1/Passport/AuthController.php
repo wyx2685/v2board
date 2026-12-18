@@ -182,6 +182,12 @@ class AuthController extends Controller
 
     public function token2Login(Request $request)
     {
+        $request->validate([
+            'token' => 'nullable|string',
+            'verify' => ['sometimes', 'required', 'string', 'regex:/\A[a-f0-9]{32}\z/'],
+            'redirect' => 'nullable|string'
+        ]);
+
         if ($request->input('token')) {
             $redirect = '/#/login?verify=' . $request->input('token') . '&redirect=' . ($request->input('redirect') ? $request->input('redirect') : 'dashboard');
             if (config('v2board.app_url')) {
